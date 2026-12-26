@@ -1,0 +1,75 @@
+name: Build T&CM Formulary Android APK
+
+on:
+  push:
+    branches: [ main, master ]
+  pull_request:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Unpack uploaded ZIP
+        run: |
+          if [ ! -f "settings.gradle" ]; then
+            ZIP_FILE=""
+            for candidate in TCMFormularyApp_v1.zip TCMFormularyApp.zip; do
+              if [ -f "$candidate" ]; then
+                ZIP_FILE="$candidate"
+                break
+              fi
+            done
+            if [ -z "$ZIP_FILE" ]; then
+              ZIP_FILE=$(ls -1 *.zip 2>/dev/null | head -n 1 || true)
+            fi
+            if [ -z "$ZIP_FILE" ]; then
+              echo "No ZIP archive found at repository root."
+              exit 1
+            fi
+            echo "Unpacking $ZIP_FILE..."
+            unzip -qo "$ZIP_FILE" -d _unzipped
+            if [ -f "_unzipped/settings.gradle" ]; then
+              cp -rn _unzipped/. .
+            elif [ -f "_unzipped/TCMFormularyApp/settings.gradle" ]; then
+              cp -rn _unzipped/TCMFormularyApp/. .
+            else
+              echo "settings.gradle not found inside $ZIP_FILE"
+              exit 1
+            fi
+            rm -rf _unzipped
+          fi
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          java-version: '17'
+          distribution: 'temurin'
+
+      - name: Setup Gradle 8.10.2
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.10.2'
+
+      - name: Generate Gradle Wrapper
+        run: gradle wrapper --gradle-version 8.10.2
+
+      - name: Build Debug APK
+        run: ./gradlew assembleDebug --no-daemon
+
+      - name: Copy APK to fixed output path
+        run: |
+          mkdir -p dist
+          cp app/build/outputs/apk/debug/app-debug.apk dist/TCMFormulary-debug.apk
+
+      - name: Upload APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: TCMFormulary-debug-apk
+          path: dist/TCMFormulary-debug.apk
+          if-no-files-found: error
